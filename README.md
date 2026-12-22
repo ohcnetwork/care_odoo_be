@@ -73,8 +73,43 @@ The following configuration variables are available for Care Odoo:
   },
   ```
 
+* **CARE_ODOO_HR_SYNC**: Set to `true` to keep staff records in Odoo (default: `false`). See [Staff](#staff).
+
 
 The plugin will try to find the configuration from the settings first and then from environment variables.
+
+## Odoo Enterprise or Community
+
+The plugin works with both. For Odoo 19 Community, see `docs/community.md` in
+[odoo_connector](https://github.com/ohcnetwork/odoo_connector): it lists the add-ons and sets up an instance.
+
+## Staff
+
+With `CARE_ODOO_HR_SYNC=true` and the `care_hr` add-on in Odoo, everyone who belongs to a department of a facility
+has an employee record in Odoo:
+
+* Adding a user to their first department creates the record. Later changes to the user or their departments update it,
+  and deleting the user archives it. Service accounts are left out.
+* Care sends the name, email, phone, gender, date of birth, departments and roles. Everything else is kept in Odoo.
+* This runs in Celery and is tried again while Odoo is down, so it never blocks work in Care.
+* Every night at 1:30 am, Care sends how many patients each department had on the last two days. The `care_hr_roster`
+  add-on uses the numbers to forecast staffing.
+
+When you switch it on, send who and what is already there:
+
+```bash
+# Existing staff. No induction is started for them
+python manage.py sync_to_odoo employees
+# Patients per department for the last 60 days
+python manage.py sync_to_odoo workload --days 60
+```
+
+Staff can read their own record through Care, and nobody else's:
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/care_odoo/employee/me/` | Department, shifts, training, induction steps, forms, appraisal and payslips |
+| `GET /api/care_odoo/employee/me/payslip/<id>/` | One of their payslips as a PDF |
 
 ## Purchase deliveries and vendor bills
 
@@ -84,6 +119,9 @@ vendor bill in Odoo. While that bill is still a draft:
 * **Mark as Draft** lets Care add items. Completing the order again updates the same bill with the order's items,
   vendor bill number and vendor bill date. The bill keeps its GRN number.
 * **Mark as Abandoned** or **Mark as Entered in Error** cancels the bill.
+
+Items received against a purchase order also carry the quantity ordered. With the `care_vendor_payments` add-on, Odoo
+can refuse a bill for more than that.
 
 Once the bill is posted in Odoo, Care refuses both and names the bill in the error. To change the order after that,
 reset the bill to draft in Odoo first.

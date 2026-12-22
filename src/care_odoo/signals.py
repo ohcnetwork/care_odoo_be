@@ -1,11 +1,13 @@
 import logging
+from functools import partial
 
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from care.emr.models.charge_item_definition import ChargeItemDefinition
 from care.emr.models.invoice import Invoice
-from care.emr.models.organization import Organization
+from care.emr.models.organization import FacilityOrganizationUser, Organization
 from care.emr.models.payment_reconciliation import PaymentReconciliation
 from care.emr.models.product import Product
 from care.emr.models.resource_category import ResourceCategory
@@ -34,7 +36,7 @@ from care_odoo.resources.product_product.resource import OdooProductProductResou
 from care_odoo.resources.res_partner.resource import OdooPartnerResource
 from care_odoo.resources.res_user.resource import OdooUserResource
 from care_odoo.settings import plugin_settings
-from care_odoo.tasks import verify_invoice_exists_or_cleanup, verify_payment_exists_or_cleanup
+from care_odoo.tasks import sync_employee, verify_invoice_exists_or_cleanup, verify_payment_exists_or_cleanup
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +63,42 @@ def sync_user_delete_to_odoo(sender, instance, **kwargs):
     instance.deleted = True
     odoo_user = OdooUserResource()
     odoo_user.sync_user_to_odoo_api(instance)
+
+
+def queue_employee_sync(user):
+    """Staff records go to Odoo in the background, so an Odoo that is down never stops work in Care."""
+    if plugin_settings.CARE_ODOO_HR_SYNC and not user.is_service_account:
+        name = OdooUserResource().get_full_name(user)
+        transaction.on_commit(partial(sync_employee.delay, str(user.external_id), name))
+
+
+# Care saves these on every sign-in or permission change. They say nothing about the employee
+NOT_ABOUT_STAFF = {
+    "last_login",
+    "password",
+    "cached_role_orgs",
+    "role_org_ids",
+    "preferences",
+    "mfa_settings",
+    "totp_secret",
+}
+
+
+@receiver(post_save, sender=User)
+def sync_user_employee_to_odoo(sender, instance, update_fields=None, **kwargs):
+    if not update_fields or set(update_fields) - NOT_ABOUT_STAFF:
+        queue_employee_sync(instance)
+
+
+@receiver(post_delete, sender=User)
+def retire_user_employee_in_odoo(sender, instance, **kwargs):
+    queue_employee_sync(instance)
+
+
+@receiver([post_save, post_delete], sender=FacilityOrganizationUser)
+def sync_department_change_to_odoo(sender, instance, **kwargs):
+    """A user joined, left or changed role in a department. The first department makes them an employee."""
+    queue_employee_sync(instance.user)
 
 
 @receiver(pre_save, sender=Invoice)

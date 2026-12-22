@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 
 from care_odoo.resources.cash_session.viewset import CashSessionViewSet
 from care_odoo.resources.cash_transfer.viewset import CashTransferViewSet
+from care_odoo.resources.employee.viewset import EmployeeViewSet
 from care_odoo.resources.invoice_resync.view import InvoiceResyncView
 from care_odoo.resources.payment_method_line.viewset import PaymentMethodLineViewSet
 from care_odoo.resources.stock_valuation.views import valuation_view
@@ -15,6 +16,8 @@ def ping(request):
 
 router = DefaultRouter()
 router.register("payment-method-line", PaymentMethodLineViewSet, basename="payment-method-line")
+
+router.register("employee", EmployeeViewSet, basename="employee")
 
 # Facility-scoped router for cash management
 facility_router = DefaultRouter()

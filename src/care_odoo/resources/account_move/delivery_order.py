@@ -1,11 +1,14 @@
 import logging
 
+from django.db.models import Sum
 from django.utils.dateparse import parse_datetime
 
 from care.emr.models.supply_delivery import DeliveryOrder, SupplyDelivery
+from care.emr.models.supply_request import SupplyRequest
 from care.emr.resources.inventory.supply_delivery.spec import (
     SupplyDeliveryStatusOptions,
 )
+from care.emr.resources.inventory.supply_request.spec import SupplyRequestStatusOptions
 
 from care_odoo.connector.connector import OdooConnector
 from care_odoo.resources.account_move.spec import (
@@ -40,6 +43,24 @@ class OdooDeliveryOrderResource:
             )
             return True
         return False
+
+    def _ordered(self, supply_delivery: SupplyDelivery) -> dict:
+        """What the purchase order asked for of this item, so Odoo can refuse a bill for more."""
+        request = supply_delivery.supply_request
+        if not request or not request.order:
+            return {}
+        dropped = [SupplyRequestStatusOptions.cancelled.value, SupplyRequestStatusOptions.entered_in_error.value]
+        ordered = (
+            SupplyRequest.objects.filter(order=request.order, item=request.item)
+            .exclude(status__in=dropped)
+            .aggregate(total=Sum("quantity"))["total"]
+        )
+        if not ordered:
+            return {}
+        # Orders count single units, and a delivery in packs is billed in packs
+        if supply_delivery.supplied_item_pack_quantity:
+            ordered /= supply_delivery.supplied_item_pack_size or 1
+        return {"ordered_quantity": float(ordered), "order_reference": str(request.order.external_id)}
 
     def sync_delivery_order_to_odoo_api(self, delivery_order_id: str) -> int | None:
         """
@@ -81,6 +102,7 @@ class OdooDeliveryOrderResource:
             "supplied_item__charge_item_definition__category",
             "supplied_item__charge_item_definition__category__parent",
             "supplied_item__product_knowledge",
+            "supply_request__order",
         )
 
         for supply_delivery in supply_deliveries:
@@ -142,6 +164,7 @@ class OdooDeliveryOrderResource:
                     ),
                     sale_price=str(total_purchase_price),
                     x_care_id=str(supply_delivery.external_id),
+                    **self._ordered(supply_delivery),
                 )
 
                 invoice_items.append(item)

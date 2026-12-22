@@ -115,6 +115,9 @@ DEFAULTS = {
     "CARE_ODOO_GRN_SEQUENCE_MAP": {},
     # Store posted vendor bill costs on Care receipt lines every night at 2 am, for stock valuation
     "CARE_ODOO_VALUATION_COST_SYNC": False,
+    # Keep an employee record in Odoo for every staff member, and send patients per department every night.
+    # Needs the care_hr add-on (and care_hr_roster for the patient counts) in Odoo
+    "CARE_ODOO_HR_SYNC": False,
 }
 
 # Required settings for production

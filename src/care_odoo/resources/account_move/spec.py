@@ -36,6 +36,9 @@ class InvoiceItem(BaseModel):
     free_qty: str = Field(default="0.0")
     x_care_id: str
     agent_id: str | None = None
+    # On vendor bills: what the purchase order asked for, in the unit of quantity, and the order
+    ordered_quantity: float | None = None
+    order_reference: str | None = None
     discounts: list[InvoiceDiscounts] | None = None
 
 

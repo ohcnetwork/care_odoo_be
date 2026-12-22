@@ -19,6 +19,12 @@ Usage examples:
     # Sync all suppliers (Organizations with org_type=product_supplier)
     python manage.py sync_to_odoo suppliers
 
+    # Give existing staff an employee record in Odoo (care_hr), without starting inductions
+    python manage.py sync_to_odoo employees
+
+    # Send patients per department for the last 60 days, for the staffing forecast (care_hr_roster)
+    python manage.py sync_to_odoo workload --days 60
+
     # Dry run to see what would be synced
     python manage.py sync_to_odoo users --dry-run
 
@@ -31,9 +37,13 @@ Usage examples:
 
 import logging
 import time
+from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
+
+from care_odoo.settings import plugin_settings
 
 logger = logging.getLogger(__name__)
 
@@ -90,12 +100,24 @@ class Command(BaseCommand):
         },
     }
 
+    # Only for Odoo with the care_hr add-ons, so "all" includes them only when CARE_ODOO_HR_SYNC is on
+    HR_RESOURCE_TYPES = {
+        "employees": {
+            "description": "Sync staff as employees to Odoo",
+            "handler": "_sync_employees",
+        },
+        "workload": {
+            "description": "Send patients per department to Odoo (see --days)",
+            "handler": "_sync_workload",
+        },
+    }
+
     def add_arguments(self, parser):
         parser.add_argument(
             "resource_type",
             type=str,
             nargs="?",
-            choices=list(self.RESOURCE_TYPES.keys()) + ["all", "list"],
+            choices=[*self.RESOURCE_TYPES, *self.HR_RESOURCE_TYPES, "all", "list"],
             help="The type of resource to sync (or 'all' to sync everything, 'list' to show available types)",
         )
         parser.add_argument(
@@ -134,6 +156,12 @@ class Command(BaseCommand):
             default=False,
             help="Include soft-deleted records (where applicable)",
         )
+        parser.add_argument(
+            "--days",
+            type=int,
+            default=30,
+            help="For workload: how many days to send, up to yesterday (default: 30)",
+        )
 
     def handle(self, *args, **options):
         resource_type = options.get("resource_type")
@@ -151,7 +179,7 @@ class Command(BaseCommand):
         if resource_type == "all":
             self._sync_all(options)
         else:
-            handler_name = self.RESOURCE_TYPES[resource_type]["handler"]
+            handler_name = {**self.RESOURCE_TYPES, **self.HR_RESOURCE_TYPES}[resource_type]["handler"]
             handler = getattr(self, handler_name)
             stats = handler(options)
             self._display_summary(resource_type, stats)
@@ -160,7 +188,7 @@ class Command(BaseCommand):
         """List all available resource types."""
         self.stdout.write("\nAvailable resource types:\n")
         self.stdout.write("-" * 60)
-        for name, info in self.RESOURCE_TYPES.items():
+        for name, info in {**self.RESOURCE_TYPES, **self.HR_RESOURCE_TYPES}.items():
             self.stdout.write(f"  {name:15} - {info['description']}")
         self.stdout.write("-" * 60)
         self.stdout.write("\nUsage: python manage.py sync_to_odoo <resource_type>")
@@ -171,8 +199,12 @@ class Command(BaseCommand):
         self.stdout.write("Syncing all resource types to Odoo...\n")
         self.stdout.write("=" * 60)
 
+        resource_types = dict(self.RESOURCE_TYPES)
+        if plugin_settings.CARE_ODOO_HR_SYNC:
+            resource_types.update(self.HR_RESOURCE_TYPES)
+
         all_stats = {}
-        for resource_type, info in self.RESOURCE_TYPES.items():
+        for resource_type, info in resource_types.items():
             self.stdout.write(f"\n>>> Syncing {resource_type}...")
             handler = getattr(self, info["handler"])
             try:
@@ -319,6 +351,54 @@ class Command(BaseCommand):
             show_progress=show_progress,
             identifier_field="name",
         )
+
+    def _sync_employees(self, options):
+        """Give everyone who belongs to a department an employee record in Odoo."""
+        from care.emr.models.organization import FacilityOrganizationUser
+        from care.users.models import User
+        from care_odoo.resources.employee.resource import OdooEmployeeResource
+
+        staff = FacilityOrganizationUser.objects.filter(organization__deleted=False).values("user_id")
+        queryset = User.objects.filter(id__in=staff, is_service_account=False)
+        filters = self._parse_filters(options.get("filter"))
+        if filters:
+            queryset = queryset.filter(**filters)
+
+        return self._process_queryset(
+            queryset=queryset.order_by("id"),
+            resource_class=OdooEmployeeResource,
+            sync_method="sync_existing_employee_to_odoo_api",
+            dry_run=options.get("dry_run"),
+            batch_size=options.get("batch_size"),
+            continue_on_error=options.get("continue_on_error"),
+            show_progress=options.get("progress"),
+            identifier_field="username",
+        )
+
+    def _sync_workload(self, options):
+        """Send how many patients each department had on each of the last days."""
+        from care_odoo.resources.employee.workload import patients_per_department, sync_workload_to_odoo_api
+
+        last = timezone.localdate() - timedelta(days=1)
+        first = last - timedelta(days=options.get("days") - 1)
+        if options.get("dry_run"):
+            total = len(patients_per_department(first, last))
+            self.stdout.write(f"{total} department day(s) from {first} to {last} would be sent")
+            return {"total": total, "success": 0, "failed": 0, "errors": []}
+
+        result = sync_workload_to_odoo_api(first, last)
+        if result["skipped"]:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{result['skipped']} skipped: Odoo doesn't have those departments. Sync employees first."
+                )
+            )
+        return {
+            "total": result["saved"] + result["skipped"],
+            "success": result["saved"],
+            "failed": 0,
+            "errors": [],
+        }
 
     def _process_queryset(
         self,

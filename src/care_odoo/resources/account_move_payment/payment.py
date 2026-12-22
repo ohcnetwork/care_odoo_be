@@ -152,6 +152,10 @@ class OdooPaymentResource:
             # Skip without creating payment in Odoo
             return None
 
+        # Optional in Care, but Odoo books every payment to a counter
+        if not payment.location:
+            raise ValidationError("Choose the billing counter (location) this payment was made at")
+
         # Prepare partner data
         partner_data = PartnerData(
             name=payment.account.patient.name,

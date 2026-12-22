@@ -59,3 +59,32 @@ class CallApiTests(SimpleTestCase):
         ):
             OdooConnector.call_api("api/endpoint", {}, "GET")
         self.assertNotIsInstance(raised.exception, OdooConnectionError)
+
+    def test_the_password_is_never_logged(self):
+        with (
+            self.request(return_value=odoo_answer(body={"name": "Asha"})) as request,
+            self.assertLogs("care_odoo.connector.connector", "INFO") as logs,
+        ):
+            OdooConnector.call_api("api/endpoint", {"reason": "late"})
+            sent = request.call_args.kwargs["headers"]["Authorization"]
+            self.assertTrue(sent.startswith("Basic "))
+            shown = "\n".join(logs.output)
+            self.assertNotIn(sent.removeprefix("Basic "), shown)
+            self.assertIn("late", shown)
+
+            logs.output.clear()
+            OdooConnector.call_api("api/endpoint", {"phone": "99"}, log_response=False)
+            self.assertNotIn("99", "\n".join(logs.output))
+            self.assertNotIn("Asha", "\n".join(logs.output))
+
+    def test_download(self):
+        answer = odoo_answer()
+        answer.content = b"%PDF"
+        with self.request(return_value=answer):
+            self.assertEqual(OdooConnector.download("api/file"), b"%PDF")
+        with (
+            self.request(return_value=odoo_answer(404, {"message": "Payslip not found"})),
+            self.assertLogs("care_odoo.connector.connector", "ERROR"),
+            self.assertRaisesMessage(ValidationError, "Payslip not found"),
+        ):
+            OdooConnector.download("api/file")

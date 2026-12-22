@@ -235,12 +235,16 @@ def get_all_discounts(charge_item: ChargeItem) -> list[InvoiceDiscounts] | None:
 
     discounts = []
     for unit_discount in unit_discounts:
-        code = unit_discount.get("code", {})
-        discount_name = code.get("display")
+        code = unit_discount.get("code") or {}
+        discount_name = code.get("display") or code.get("code")
         discount_code = code.get("code")
 
-        # Create discount group
-        discount_group = DiscountGroup(x_care_id=discount_code, name=discount_name)
+        # Create discount group. Care allows discounts without a code, and Odoo needs a group for its reports
+        if discount_code:
+            discount_group = DiscountGroup(x_care_id=discount_code, name=discount_name)
+        else:
+            discount_name = "Other discount"
+            discount_group = DiscountGroup(x_care_id="other", name=discount_name)
 
         # Get discount type and rate from unit_price_components
         if unit_discount.get("factor") is not None:
@@ -256,7 +260,7 @@ def get_all_discounts(charge_item: ChargeItem) -> list[InvoiceDiscounts] | None:
             for component in charge_item.total_price_components:
                 if (
                     component.get("monetary_component_type") == MonetaryComponentType.discount.value
-                    and component.get("code", {}).get("code") == discount_code
+                    and (component.get("code") or {}).get("code") == discount_code
                 ):
                     disc_amt = float(component.get("amount", 0.0))
                     break
