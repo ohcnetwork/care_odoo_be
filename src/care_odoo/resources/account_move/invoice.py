@@ -130,13 +130,7 @@ class OdooInvoiceResource:
                     x_care_id=str(charge_item.charge_item_definition.external_id),
                     mrp=float(base_price),
                     cost=float(purchase_price),
-                    category=CategoryData(
-                        category_name=charge_item.charge_item_definition.category.title,
-                        parent_x_care_id=str(charge_item.charge_item_definition.category.parent.external_id)
-                        if charge_item.charge_item_definition.category.parent
-                        else "",
-                        x_care_id=str(charge_item.charge_item_definition.category.external_id),
-                    ),
+                    category=CategoryData.of(charge_item.charge_item_definition.category),
                     status=charge_item.charge_item_definition.status,
                     taxes=taxes,
                 )

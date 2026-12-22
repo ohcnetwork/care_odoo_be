@@ -115,22 +115,6 @@ class OdooDeliveryOrderResource:
                 total_purchase_price = supply_delivery.total_purchase_price or 0
                 item_purchase_price = supply_delivery.supplied_item.purchase_price or 0
 
-                # Get category data if charge item definition exists
-                if product.charge_item_definition and product.charge_item_definition.category:
-                    category_data = CategoryData(
-                        category_name=product.charge_item_definition.category.title,
-                        parent_x_care_id=str(product.charge_item_definition.category.parent.external_id)
-                        if product.charge_item_definition.category.parent
-                        else "",
-                        x_care_id=str(product.charge_item_definition.category.external_id),
-                    )
-                else:
-                    category_data = CategoryData(
-                        category_name="Uncategorized",
-                        parent_x_care_id="",
-                        x_care_id="",
-                    )
-
                 taxes = []
                 for tax in get_taxes_from_definition(product.charge_item_definition):
                     taxes.append(
@@ -145,7 +129,7 @@ class OdooDeliveryOrderResource:
                     x_care_id=str(product.charge_item_definition.external_id),
                     mrp=float(base_price),
                     cost=float(item_purchase_price),
-                    category=category_data,
+                    category=CategoryData.of(charge_item_def.category),
                     status=product.charge_item_definition.status,
                     hsn=product.product_knowledge.alternate_identifier
                     if product.product_knowledge and product.product_knowledge.alternate_identifier
