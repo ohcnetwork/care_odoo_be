@@ -81,7 +81,7 @@ The plugin will try to find the configuration from the settings first and then f
 ## Odoo Enterprise or Community
 
 The plugin works with both. For Odoo 19 Community, see `docs/community.md` in
-[odoo_connector](https://github.com/ohcnetwork/odoo_connector): it lists the add-ons and sets up an instance.
+[odoo-community](https://github.com/ohcnetwork/odoo-community): it lists the add-ons and sets up an instance.
 
 ## Staff
 
