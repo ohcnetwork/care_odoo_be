@@ -2,6 +2,7 @@ from collections import Counter
 from datetime import date, datetime, time, timedelta
 
 from care.emr.models.encounter import EncounterOrganization
+from care.emr.models.organization import FacilityOrganization
 from care.emr.resources.encounter.constants import StatusChoices
 from django.db.models import Q
 from django.utils import timezone
@@ -24,7 +25,10 @@ def _day(value: str | None) -> date | None:
 
 
 def patients_per_department(first: date, last: date) -> list[dict]:
-    """How many patients each department had in its care on each day, for Odoo's staffing forecast."""
+    """
+    How many patients each department had in its care on each day, for Odoo's staffing forecast.
+    Days without patients are listed as 0, which also corrects a count sent before an encounter was cancelled.
+    """
     since = timezone.make_aware(datetime.combine(first, time.min))
     links = (
         EncounterOrganization.objects.filter(
@@ -53,6 +57,11 @@ def patients_per_department(first: date, last: date) -> list[dict]:
             seen.add((str(department), day, patient))
             day += timedelta(days=1)
     counts = Counter((department, day) for department, day, _ in seen)
+    days = [first + timedelta(days=number) for number in range((last - first).days + 1)]
+    for department, created in FacilityOrganization.objects.values_list("external_id", "created_date"):
+        for day in days:
+            if timezone.localtime(created).date() <= day:
+                counts.setdefault((str(department), day), 0)
     return [
         {"department": department, "date": day.isoformat(), "patients": patients}
         for (department, day), patients in sorted(counts.items())

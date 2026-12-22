@@ -29,7 +29,9 @@ class OdooEmployeeResource:
     def employee_data(self, user: User, existing: bool = False) -> EmployeeData | None:
         """None for users who aren't staff."""
         memberships = self._memberships(user)
-        if user.is_service_account or not (memberships or user.deleted):
+        # Someone who left their last department is sent without any, so Odoo doesn't keep showing the old one
+        was_staff = user.deleted or FacilityOrganizationUser._base_manager.filter(user=user).exists()
+        if user.is_service_account or not (memberships or was_staff):
             return None
         roles = list(dict.fromkeys(membership.role.name for membership in memberships))
         return EmployeeData(

@@ -390,7 +390,7 @@ class Command(BaseCommand):
         if result["skipped"]:
             self.stdout.write(
                 self.style.WARNING(
-                    f"{result['skipped']} skipped: Odoo doesn't have those departments. Sync employees first."
+                    f"{result['skipped']} skipped: Odoo only has departments with staff. Sync employees first."
                 )
             )
         return {

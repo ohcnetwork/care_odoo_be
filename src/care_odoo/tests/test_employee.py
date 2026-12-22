@@ -4,7 +4,7 @@ from io import StringIO
 from unittest import mock
 
 from care.emr.models.encounter import Encounter, EncounterOrganization
-from care.emr.models.organization import FacilityOrganizationUser
+from care.emr.models.organization import FacilityOrganization, FacilityOrganizationUser
 from care.emr.models.product_knowledge import ProductKnowledge
 from care.emr.models.supply_delivery import SupplyDelivery
 from care.emr.models.supply_request import RequestOrder, SupplyRequest
@@ -84,6 +84,15 @@ class EmployeeSyncTests(OdooTestCase):
             membership.deleted = True
             membership.save(update_fields=["deleted"])
         self.assertEqual([department["name"] for department in self.sent()[-1]["departments"]], ["City Hospital"])
+
+    def test_leaving_the_last_department(self):
+        user = self.create_user()
+        membership = self.join(user, self.icu)
+        with self.captureOnCommitCallbacks(execute=True):
+            membership.deleted = True
+            membership.save(update_fields=["deleted"])
+        data = self.sent()[-1]
+        self.assertEqual((data["departments"], data["roles"], data["retired"]), ([], [], False))
 
     def test_a_deleted_user_is_retired(self):
         user = self.create_user()
@@ -191,6 +200,20 @@ class WorkloadTests(OdooTestCase):
         self.assertEqual(sync_workload()["saved"], 3)
         call_command("sync_to_odoo", "workload", "--days", "3", stdout=StringIO())
         self.assertEqual(self.sent("api/care/hr/workload")[-1]["workload"], rows)
+
+    def test_a_cancelled_encounter_corrects_the_count(self):
+        FacilityOrganization.objects.update(created_date=timezone.now() - timedelta(days=9))
+        yesterday = timezone.localtime() - timedelta(days=1)
+        encounter = self.encounter(yesterday, status="in_progress")
+
+        def icu():
+            rows = patients_per_department(yesterday.date(), yesterday.date())
+            return [row["patients"] for row in rows if row["department"] == str(self.icu.external_id)]
+
+        self.assertEqual(icu(), [1])
+        encounter.status = "cancelled"
+        encounter.save()
+        self.assertEqual(icu(), [0])
 
     def test_days_follow_local_time(self):
         # 20:00 UTC is already the next day in India
